@@ -1,0 +1,18 @@
+# Build output
+build/
+
+# IDE / editor
+.cache/
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Claude Code
+.claude/
+
+# Compiled binary
+*.o
+*.a
+*.so
