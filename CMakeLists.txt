@@ -1,35 +1,25 @@
 cmake_minimum_required(VERSION 3.10)
 
+set(CMAKE_C_COMPILER /home/zth/RockChip/luckfox-pico/tools/linux/toolchain/arm-rockchip830-linux-uclibcgnueabihf/bin/arm-rockchip830-linux-uclibcgnueabihf-gcc)
+set(CMAKE_CXX_COMPILER /home/zth/RockChip/luckfox-pico/tools/linux/toolchain/arm-rockchip830-linux-uclibcgnueabihf/bin/arm-rockchip830-linux-uclibcgnueabihf-g++)
+
 project(rv1103_mpp_min_encoder C)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# ================================================================
-#  SDK 路径
-#  优先使用 cmake -D 传入的值，否则用 toolchain 文件中设置的值。
-#  如需修改，改 toolchain-rv1103.cmake 中的 RV1103_SDK_PATH 即可。
-# ================================================================
-if(NOT DEFINED RV1103_SDK_PATH)
-    set(RV1103_SDK_PATH /home/zth/RockChip/luckfox-pico)
-endif()
+set(RV1103_SDK_PATH /home/zth/RockChip/luckfox-pico)
 
-include_directories(
-    ${RV1103_SDK_PATH}/media/mpp/out/include
-    ${RV1103_SDK_PATH}/media/mpp/out/include/rockchip
-)
+include_directories(${RV1103_SDK_PATH}/media/out/include)
+link_directories(${RV1103_SDK_PATH}/media/out/lib)
 
-link_directories(
-    ${RV1103_SDK_PATH}/media/mpp/out/lib
-)
+add_definitions(-DRKAIQ)
 
-add_executable(rv1103_mpp_min_encoder
-    src/main.c
-)
+add_executable(rv1103_mpp_min_encoder src/main.c)
 
 target_link_libraries(rv1103_mpp_min_encoder
-    rockchip_mpp
-    pthread
-    m
-    dl
+    rockit rockchip_mpp rga pthread m stdc++
+)
+target_link_options(rv1103_mpp_min_encoder PRIVATE
+    -Wl,-rpath-link,${RV1103_SDK_PATH}/media/out/lib
 )

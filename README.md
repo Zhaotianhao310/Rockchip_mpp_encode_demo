@@ -1,13 +1,11 @@
-# RV1103 MPP Minimal H.264 Encoder
+# RV1103 最小 H.264 硬件编码 Demo
 
-瑞芯微 (Rockchip) MPP 库最小可运行的 H.264 编码 Demo。
-
-基于 Luckfox Pico (RV1103) 平台，使用 MPP 硬件编码 API 将 NV12 原始图像编码为 H.264 码流。
+基于 Luckfox Pico (RV1103) 平台，使用 Rockit MPI VENC 硬件编码接口将 NV12 原始图像编码为 H.264 码流。无需摄像头，手动填充测试图案。
 
 ## 功能
 
-- 使用 MPP 同步编码接口 (`mpi->encode`) 逐帧编码
-- 输出 8 色彩条 NV12 测试图案（不需要摄像头硬件）
+- 使用 Rockit MPI 编码接口（`RK_MPI_VENC_*`）逐帧编码
+- 输出 8 级灰度条 NV12 测试图案
 - 自动写入 SPS/PPS 序列头
 - 输出标准 H.264 Annex B 码流文件
 
@@ -17,87 +15,84 @@
 |------|-----|
 | 分辨率 | 640×480 |
 | 像素格式 | NV12 (YUV420SP) |
-| 编码格式 | H.264 High Profile |
+| 编码格式 | H.264 Baseline Profile |
 | 帧率 | 30 fps |
 | GOP | 60 (每 2 秒一个 IDR) |
-| 码率 | 1 Mbps CBR |
+| 码率 | 2 Mbps CBR |
 | 帧数 | 150 帧 (≈5 秒) |
 
 ## 前置条件
 
-- Luckfox Pico SDK（包含 MPP 库和交叉编译工具链）
+- Luckfox Pico SDK（包含 Rockit 库、MPP 库和交叉编译工具链）
 - CMake ≥ 3.10
+- ADB 连接到板子
 
 ## 编译
 
 ```bash
-# 修改 toolchain-rv1103.cmake 中的 SDK 路径指向你的 Luckfox Pico SDK
-# 默认路径：/home/zth/RockChip/luckfox-pico
-
-# 编译
-cmake -B build -DCMAKE_TOOLCHAIN_FILE=toolchain-rv1103.cmake
-cmake --build build
+cd rv1103_mpp_min_encoder
+mkdir -p build && cd build
+cmake ..
+make
 ```
 
 ## 运行
 
-将编译产物拷贝到 Luckfox Pico 板子上执行：
-
 ```bash
-scp build/rv1103_mpp_min_encoder root@<板子IP>:/tmp/
-ssh root@<板子IP>
-chmod +x /tmp/rv1103_mpp_min_encoder
-/tmp/rv1103_mpp_min_encoder
+# 推送到板子
+adb push build/rv1103_mpp_min_encoder /tmp/
+
+# 运行（rkipc 可能抢占 VPU，先 kill）
+adb shell "killall rkipc 2>/dev/null; chmod +x /tmp/rv1103_mpp_min_encoder; /tmp/rv1103_mpp_min_encoder"
+
+# 拉回码流文件
+adb pull /tmp/out.h264 .
+
+# 播放验证
+ffplay out.h264
 ```
 
-输出文件在 `/tmp/out.h264`，可拷贝回电脑播放：
+## 编码流程
 
-```bash
-scp root@<板子IP>:/tmp/out.h264 ./
-ffplay out.h264
+```
+RK_MPI_SYS_Init()                →  系统初始化
+RK_MPI_VENC_CreateChn()          →  创建编码通道 (CBR, H.264, 640x480)
+RK_MPI_VENC_StartRecvFrame()     →  启动接收
+RK_MPI_SYS_MmzAlloc()            →  分配 DMA 物理连续内存
+
+┌── 编码循环 (150 帧) ──────────────────────────────────┐
+│  填充 NV12 → RK_MPI_VENC_SendFrame()                 │
+│  → RK_MPI_VENC_GetStream() → fwrite → ReleaseStream  │
+└───────────────────────────────────────────────────────┘
+
+RK_MPI_VENC_DestroyChn()         →  销毁编码通道
+RK_MPI_SYS_Exit()                →  系统退出
 ```
 
 ## 项目结构
 
 ```
 ├── CMakeLists.txt              # CMake 构建脚本
-├── toolchain-rv1103.cmake      # RV1103 交叉编译工具链配置
-├── .gitignore
-├── README.md
-└── src/
-    └── main.c                  # 编码 Demo 源码（带详细中文注释）
-```
-
-## MPP 编码流程
-
-```
-mpp_create()           →  创建编码器上下文
-mpp_init(ENC, AVC)    →  初始化 H.264 编码器
-mpp_enc_cfg_init()     →  创建配置对象
-mpp_enc_cfg_set_s32()  →  设置参数 (prep/rc/h264)
-control(SET_CFG)       →  下发配置给编码器
-control(GET_HDR_SYNC)  →  获取 SPS/PPS 头
-
-┌── 编码循环 ──────────────────────────────────┐
-│  填充 NV12 → mpp_frame_init → mpi->encode() │
-│  → 取出 H.264 packet → fwrite → deinit       │
-└──────────────────────────────────────────────┘
-
-mpp_destroy()          →  销毁编码器
+├── CLAUDE.md                   # Rockit MPI 编码器知识库
+├── rock_min_encode_demo.md     # Demo 详细文档
+├── README.md                   # 本文件
+├── src/
+│   └── main.c                  # 编码 Demo 源码
+└── test_output.h264            # 输出样例
 ```
 
 ## 常见问题
 
-**Q: `mpp_frame_set_packet()` 报错？**
-A: 这个函数在 MPP API 中不存在。输出 buffer 由编码器内部分配，不需要手动设置。使用同步 `mpi->encode()` 接口即可。
+**Q: 输出 0 字节？**
+A: `rkipc` 服务抢占了 VPU 编码通道。先 `killall rkipc`。
 
-**Q: 编译时找不到 `librockchip_mpp`？**
-A: 确认 SDK 路径正确，且使用了交叉编译工具链（不是宿主机 gcc）。
+**Q: CreateChn 失败？**
+A: 检查是否有其他进程占用 VENC 通道，检查 CMA 内存：`cat /proc/meminfo | grep Cma`。
 
-**Q: 输出文件播放花屏？**
-A: 检查 stride 是否正确对齐。`hor_stride` 和 `ver_stride` 必须是 16 的倍数。
+**Q: 为什么不用 MPP 底层 API？**
+A: 该 SDK 版本下 MPP 的 `mpi->encode()` 和 `mpi->encode_get_packet()` 均返回空 packet。Rockit MPI（`RK_MPI_VENC_*`）是官方推荐的上层接口，稳定可用。
 
 ## 参考
 
-- [Rockchip MPP 官方文档](https://opensource.rock-chips.com/wiki_Mpp)
 - [Luckfox Pico SDK](https://github.com/LuckfoxTECH/luckfox-pico)
+- [Rockchip MPP 官方文档](https://opensource.rock-chips.com/wiki_Mpp)
